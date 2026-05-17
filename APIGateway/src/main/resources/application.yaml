@@ -1,0 +1,459 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+
+  # ── Redis (used for Rate Limiting via RequestRateLimiter filter) ──────────
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: 2s
+      timeout: 2s
+
+  # ══════════════════════════════════════════════════════════════════════════
+  #  CLOUD GATEWAY ROUTES
+  #  Pattern: lb://SERVICE-NAME  →  resolved via Eureka
+  #
+  #  Service Map:
+  #    auth-service        → port 8081  → /api/v1/auth/**
+  #    restaurant-service  → port 8082  → /api/v1/restaurants/**
+  #    menu-service        → port 8083  → /api/v1/menu/**
+  #    cart-service        → port 8084  → /api/v1/cart/**
+  #    order-service       → port 8085  → /api/v1/orders/**
+  #    payment-service     → port 8086  → /api/v1/payments/**
+  #    delivery-service    → port 8087  → /api/v1/delivery/**
+  #    review-service      → port 8088  → /api/v1/reviews/**
+  #    notification-service→ port 8089  → /api/v1/notifications/**
+  # ══════════════════════════════════════════════════════════════════════════
+  cloud:
+    gateway:
+      # ── Global CORS (applies to every route) ───────────────────────────
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns:
+              - "http://localhost:3000"
+              - "http://localhost:4200"
+              - "${FRONTEND_URL:http://localhost:3000}"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders:
+              - "*"
+            exposedHeaders:
+              - Authorization
+              - X-Request-Id
+              - X-Response-Time
+            allowCredentials: true
+            maxAge: 3600
+
+      # ── Default filters applied to ALL routes ────────────────────────
+      default-filters:
+        - name: RequestRateLimiter
+          args:
+            redis-rate-limiter.replenishRate: 50       # requests per second
+            redis-rate-limiter.burstCapacity: 100      # burst allowance
+            redis-rate-limiter.requestedTokens: 1
+            key-resolver: "#{@ipKeyResolver}"
+        - name: CircuitBreaker
+          args:
+            name: defaultCircuitBreaker
+            fallbackUri: forward:/fallback/service-unavailable
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+
+      # ── Individual Routes ─────────────────────────────────────────────
+      routes:
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  1. AUTH SERVICE                                            │
+        # │  Public:  /register, /login, /refresh, /oauth2/**          │
+        # │  Private: /profile, /password, /logout, /admin/**          │
+        # └─────────────────────────────────────────────────────────────┘
+
+        # Public auth endpoints — NO JWT required
+        - id: auth-service-public
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/register,
+              /api/v1/auth/login,
+              /api/v1/auth/refresh,
+              /api/v1/auth/validate-token,
+              /api/v1/auth/oauth2/**,
+              /oauth2/**,
+              /login/oauth2/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: authServiceCircuitBreaker
+                fallbackUri: forward:/fallback/auth-unavailable
+            - name: Retry
+              args:
+                retries: 2
+                statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE
+                methods: GET,POST
+                backoff:
+                  firstBackoff: 100ms
+                  maxBackoff: 500ms
+                  factor: 2
+
+        # Protected auth endpoints — JWT required
+        - id: auth-service-protected
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/**
+          filters:
+            - AuthenticationFilter
+            - name: CircuitBreaker
+              args:
+                name: authServiceCircuitBreaker
+                fallbackUri: forward:/fallback/auth-unavailable
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  2. RESTAURANT SERVICE                                      │
+        # │  Public:  GET /restaurants/**                               │
+        # │  Private: POST/PUT/DELETE (RESTAURANT_OWNER/ADMIN)         │
+        # └─────────────────────────────────────────────────────────────┘
+
+        # Public restaurant reads
+        - id: restaurant-service-public
+          uri: lb://restaurant-service
+          predicates:
+            - Path=/api/v1/restaurants/**
+            - Method=GET
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: restaurantServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 100
+                redis-rate-limiter.burstCapacity: 200
+                key-resolver: "#{@ipKeyResolver}"
+
+        # Protected restaurant writes
+        - id: restaurant-service-protected
+          uri: lb://restaurant-service
+          predicates:
+            - Path=/api/v1/restaurants/**
+            - Method=POST,PUT,PATCH,DELETE
+          filters:
+            - AuthenticationFilter
+            - name: CircuitBreaker
+              args:
+                name: restaurantServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  3. MENU SERVICE                                            │
+        # │  Public:  GET /menu/**                                      │
+        # │  Private: POST/PUT/DELETE (RESTAURANT_OWNER/ADMIN)         │
+        # └─────────────────────────────────────────────────────────────┘
+
+        - id: menu-service-public
+          uri: lb://menu-service
+          predicates:
+            - Path=/api/v1/menu/**
+            - Method=GET
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: menuServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 100
+                redis-rate-limiter.burstCapacity: 200
+                key-resolver: "#{@ipKeyResolver}"
+
+        - id: menu-service-protected
+          uri: lb://menu-service
+          predicates:
+            - Path=/api/v1/menu/**
+            - Method=POST,PUT,PATCH,DELETE
+          filters:
+            - AuthenticationFilter
+            - name: CircuitBreaker
+              args:
+                name: menuServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  4. CART SERVICE  (all endpoints need auth)                 │
+        # └─────────────────────────────────────────────────────────────┘
+
+        - id: cart-service
+          uri: lb://cart-service
+          predicates:
+            - Path=/api/v1/cart/**
+          filters:
+            - AuthenticationFilter
+            - name: CircuitBreaker
+              args:
+                name: cartServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+            - name: Retry
+              args:
+                retries: 2
+                statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE
+                methods: GET
+                backoff:
+                  firstBackoff: 100ms
+                  maxBackoff: 500ms
+                  factor: 2
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  5. ORDER SERVICE  (all endpoints need auth)                │
+        # └─────────────────────────────────────────────────────────────┘
+
+        - id: order-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/v1/orders/**
+          filters:
+            - AuthenticationFilter
+            - name: CircuitBreaker
+              args:
+                name: orderServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  6. PAYMENT SERVICE  (all endpoints need auth)              │
+        # └─────────────────────────────────────────────────────────────┘
+
+        - id: payment-service
+          uri: lb://payment-service
+          predicates:
+            - Path=/api/v1/payments/**
+          filters:
+            - AuthenticationFilter
+            - name: CircuitBreaker
+              args:
+                name: paymentServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  7. DELIVERY SERVICE  (all endpoints need auth)             │
+        # └─────────────────────────────────────────────────────────────┘
+
+        - id: delivery-service
+          uri: lb://delivery-service
+          predicates:
+            - Path=/api/v1/delivery/**
+          filters:
+            - AuthenticationFilter
+            - name: CircuitBreaker
+              args:
+                name: deliveryServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  8. REVIEW SERVICE                                          │
+        # │  Public:  GET /reviews/**                                   │
+        # │  Private: POST/PUT/DELETE  (authenticated)                  │
+        # └─────────────────────────────────────────────────────────────┘
+
+        - id: review-service-public
+          uri: lb://review-service
+          predicates:
+            - Path=/api/v1/reviews/**
+            - Method=GET
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: reviewServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+
+        - id: review-service-protected
+          uri: lb://review-service
+          predicates:
+            - Path=/api/v1/reviews/**
+            - Method=POST,PUT,PATCH,DELETE
+          filters:
+            - AuthenticationFilter
+            - name: CircuitBreaker
+              args:
+                name: reviewServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  9. NOTIFICATION SERVICE  (all endpoints need auth)         │
+        # └─────────────────────────────────────────────────────────────┘
+
+        - id: notification-service
+          uri: lb://notification-service
+          predicates:
+            - Path=/api/v1/notifications/**
+          filters:
+            - AuthenticationFilter
+            - name: CircuitBreaker
+              args:
+                name: notificationServiceCircuitBreaker
+                fallbackUri: forward:/fallback/service-unavailable
+
+        # ┌─────────────────────────────────────────────────────────────┐
+        # │  Swagger UI aggregation — forward /docs/{service}/**        │
+        # │  to each service's /v3/api-docs endpoint                   │
+        # └─────────────────────────────────────────────────────────────┘
+
+        - id: swagger-auth
+          uri: lb://auth-service
+          predicates:
+            - Path=/docs/auth/**
+          filters:
+            - RewritePath=/docs/auth/(?<remaining>.*), /${remaining}
+
+        - id: swagger-restaurant
+          uri: lb://restaurant-service
+          predicates:
+            - Path=/docs/restaurant/**
+          filters:
+            - RewritePath=/docs/restaurant/(?<remaining>.*), /${remaining}
+
+        - id: swagger-menu
+          uri: lb://menu-service
+          predicates:
+            - Path=/docs/menu/**
+          filters:
+            - RewritePath=/docs/menu/(?<remaining>.*), /${remaining}
+
+        - id: swagger-cart
+          uri: lb://cart-service
+          predicates:
+            - Path=/docs/cart/**
+          filters:
+            - RewritePath=/docs/cart/(?<remaining>.*), /${remaining}
+
+        - id: swagger-order
+          uri: lb://order-service
+          predicates:
+            - Path=/docs/order/**
+          filters:
+            - RewritePath=/docs/order/(?<remaining>.*), /${remaining}
+
+        - id: swagger-payment
+          uri: lb://payment-service
+          predicates:
+            - Path=/docs/payment/**
+          filters:
+            - RewritePath=/docs/payment/(?<remaining>.*), /${remaining}
+
+        - id: swagger-delivery
+          uri: lb://delivery-service
+          predicates:
+            - Path=/docs/delivery/**
+          filters:
+            - RewritePath=/docs/delivery/(?<remaining>.*), /${remaining}
+
+        - id: swagger-review
+          uri: lb://review-service
+          predicates:
+            - Path=/docs/review/**
+          filters:
+            - RewritePath=/docs/review/(?<remaining>.*), /${remaining}
+
+        - id: swagger-notification
+          uri: lb://notification-service
+          predicates:
+            - Path=/docs/notification/**
+          filters:
+            - RewritePath=/docs/notification/(?<remaining>.*), /${remaining}
+
+# ── JWT Configuration ─────────────────────────────────────────────────────────
+# Must match the same secret used by auth-service
+jwt:
+  secret: ${JWT_SECRET:quickbite-super-secret-jwt-key-must-be-at-least-256-bits-long-for-hs256-algorithm}
+
+# ── Eureka ────────────────────────────────────────────────────────────────────
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    fetch-registry: true
+    register-with-eureka: true
+    registry-fetch-interval-seconds: 5
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${random.value}
+    lease-renewal-interval-in-seconds: 10
+    lease-expiration-duration-in-seconds: 30
+
+# ── Resilience4j Circuit Breakers ─────────────────────────────────────────────
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        registerHealthIndicator: true
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        waitDurationInOpenState: 10s
+        failureRateThreshold: 50
+        eventConsumerBufferSize: 10
+        slowCallDurationThreshold: 2s
+        slowCallRateThreshold: 50
+    instances:
+      defaultCircuitBreaker:
+        baseConfig: default
+      authServiceCircuitBreaker:
+        baseConfig: default
+        waitDurationInOpenState: 5s
+      restaurantServiceCircuitBreaker:
+        baseConfig: default
+      menuServiceCircuitBreaker:
+        baseConfig: default
+      cartServiceCircuitBreaker:
+        baseConfig: default
+      orderServiceCircuitBreaker:
+        baseConfig: default
+      paymentServiceCircuitBreaker:
+        baseConfig: default
+        failureRateThreshold: 30          # Stricter for payments
+        waitDurationInOpenState: 30s
+      deliveryServiceCircuitBreaker:
+        baseConfig: default
+      reviewServiceCircuitBreaker:
+        baseConfig: default
+      notificationServiceCircuitBreaker:
+        baseConfig: default
+
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 5s
+    instances:
+      paymentServiceCircuitBreaker:
+        timeoutDuration: 10s              # Payments need more time
+
+# ── Actuator ─────────────────────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,gateway,circuitbreakers
+  endpoint:
+    health:
+      show-details: always
+    gateway:
+      enabled: true
+  health:
+    circuitbreakers:
+      enabled: true
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+logging:
+  level:
+    com.quickbite.gateway: DEBUG
+    org.springframework.cloud.gateway: INFO
+    org.springframework.cloud.gateway.route: DEBUG
+    io.github.resilience4j: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level [%X{requestId}] %logger{36} - %msg%n"
