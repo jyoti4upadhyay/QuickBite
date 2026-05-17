@@ -1,0 +1,71 @@
+server:
+  port: ${DELIVERY_SERVER_PORT:8087}
+
+spring:
+  config:
+    import: optional:file:.env[.properties]
+
+  application:
+    name: delivery-service
+
+  datasource:
+    url: ${DELIVERY_DB_URL:jdbc:mysql://localhost:3306/quickbite_delivery?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DELIVERY_DB_USERNAME:root}
+    password: ${DELIVERY_DB_PASSWORD:jyoti@2004}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    fetch-registry: true
+    register-with-eureka: true
+
+  instance:
+    prefer-ip-address: true
+
+jwt:
+  secret: ${JWT_SECRET:quickbite-super-secret-jwt-key-must-be-at-least-256-bits-long-for-hs256-algorithm}
+  expiration: ${JWT_EXPIRATION:86400000}
+
+websocket:
+  endpoint: ${WEBSOCKET_ENDPOINT:/ws}
+
+  topic:
+    location: ${WEBSOCKET_TOPIC_LOCATION:/topic/location}
+
+delivery:
+  location:
+    update-interval-seconds: ${DELIVERY_LOCATION_UPDATE_INTERVAL_SECONDS:15}
+
+rabbitmq:
+  exchange:
+    order: ${RABBITMQ_ORDER_EXCHANGE:quickbite.order.exchange}
+
+  queue:
+    order-confirmed: ${RABBITMQ_QUEUE_ORDER_CONFIRMED:quickbite.order.confirmed}
+    order-picked-up: ${RABBITMQ_QUEUE_ORDER_PICKED_UP:quickbite.order.picked-up}
+    order-delivered: ${RABBITMQ_QUEUE_ORDER_DELIVERED:quickbite.order.delivered}
+
+  routing-key:
+    order-confirmed: ${RABBITMQ_ROUTING_KEY_ORDER_CONFIRMED:order.confirmed}
+    order-picked-up: ${RABBITMQ_ROUTING_KEY_ORDER_PICKED_UP:order.picked-up}
+    order-delivered: ${RABBITMQ_ROUTING_KEY_ORDER_DELIVERED:order.delivered}
+
+logging:
+  level:
+    com.quickbite.delivery: DEBUG
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
