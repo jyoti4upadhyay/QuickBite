@@ -1,0 +1,167 @@
+server:
+  port: ${NOTIFICATION_SERVER_PORT:8089}
+
+spring:
+  config:
+    import: optional:file:.env[.properties]
+
+  application:
+    name: notification-service
+
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:mysql://localhost:3306/quickbite_notification?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${NOTIFICATION_DB_USERNAME}
+    password: ${NOTIFICATION_DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+    hikari:
+      pool-name: NotificationServiceHikariPool
+      maximum-pool-size: 10
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+    show-sql: true
+
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: /
+
+    listener:
+      simple:
+        retry:
+          enabled: true
+          initial-interval: 1000
+          max-attempts: 3
+          multiplier: 2.0
+
+        acknowledge-mode: auto
+
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+
+    properties:
+      mail:
+        smtp:
+          auth: true
+
+          starttls:
+            enable: true
+            required: true
+
+          connectiontimeout: 5000
+          timeout: 3000
+          writetimeout: 5000
+
+    default-encoding: UTF-8
+
+jwt:
+  secret: ${JWT_SECRET:quickbite-super-secret-jwt-key-must-be-at-least-256-bits-long-for-hs256-algorithm}
+  expiration: ${JWT_EXPIRATION:86400000}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+
+    fetch-registry: true
+    register-with-eureka: true
+
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+
+feign:
+  client:
+    config:
+      default:
+        connect-timeout: ${FEIGN_CONNECT_TIMEOUT:5000}
+        read-timeout: ${FEIGN_READ_TIMEOUT:5000}
+
+rabbitmq:
+  exchange:
+    order: ${RABBITMQ_ORDER_EXCHANGE:quickbite.order.exchange}
+    notification: ${RABBITMQ_NOTIFICATION_EXCHANGE:quickbite.notification.exchange}
+    review: ${RABBITMQ_REVIEW_EXCHANGE:quickbite.review.exchange}
+
+  queue:
+    order-placed: ${RABBITMQ_QUEUE_ORDER_PLACED:quickbite.order.placed}
+    order-confirmed: ${RABBITMQ_QUEUE_ORDER_CONFIRMED:quickbite.order.confirmed}
+    order-preparing: ${RABBITMQ_QUEUE_ORDER_PREPARING:quickbite.order.preparing}
+    order-picked-up: ${RABBITMQ_QUEUE_ORDER_PICKED_UP:quickbite.order.picked-up}
+    order-delivered: ${RABBITMQ_QUEUE_ORDER_DELIVERED:quickbite.order.delivered}
+    order-cancelled: ${RABBITMQ_QUEUE_ORDER_CANCELLED:quickbite.order.cancelled}
+
+    notification: ${RABBITMQ_QUEUE_NOTIFICATION:quickbite.notification.queue}
+
+    payment-success: ${RABBITMQ_QUEUE_PAYMENT_SUCCESS:quickbite.payment.success}
+    payment-refund: ${RABBITMQ_QUEUE_PAYMENT_REFUND:quickbite.payment.refund}
+
+    broadcast: ${RABBITMQ_QUEUE_BROADCAST:quickbite.notification.broadcast}
+
+  routing-key:
+    order-placed: ${RABBITMQ_ROUTING_KEY_ORDER_PLACED:order.placed}
+    order-confirmed: ${RABBITMQ_ROUTING_KEY_ORDER_CONFIRMED:order.confirmed}
+    order-preparing: ${RABBITMQ_ROUTING_KEY_ORDER_PREPARING:order.preparing}
+    order-picked-up: ${RABBITMQ_ROUTING_KEY_ORDER_PICKED_UP:order.picked-up}
+    order-delivered: ${RABBITMQ_ROUTING_KEY_ORDER_DELIVERED:order.delivered}
+    order-cancelled: ${RABBITMQ_ROUTING_KEY_ORDER_CANCELLED:order.cancelled}
+
+    notification: ${RABBITMQ_ROUTING_KEY_NOTIFICATION:notification.send}
+
+    payment-success: ${RABBITMQ_ROUTING_KEY_PAYMENT_SUCCESS:payment.success}
+    payment-refund: ${RABBITMQ_ROUTING_KEY_PAYMENT_REFUND:payment.refund}
+
+    broadcast: ${RABBITMQ_ROUTING_KEY_BROADCAST:notification.broadcast}
+
+app:
+  notification:
+    sms-provider: mock
+    email-enabled: ${EMAIL_ENABLED:false}
+    sms-enabled: ${SMS_ENABLED:false}
+    from-email: noreply@quickbite.com
+    from-name: QuickBite
+
+  twilio:
+    account-sid: ${TWILIO_ACCOUNT_SID}
+    auth-token: ${TWILIO_AUTH_TOKEN}
+    from-number: ${TWILIO_FROM_NUMBER}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+  endpoint:
+    health:
+      show-details: always
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  level:
+    com.quickbite.notification: DEBUG
+    org.springframework.amqp: INFO
+    org.springframework.mail: DEBUG
