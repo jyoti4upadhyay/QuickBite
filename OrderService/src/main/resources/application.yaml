@@ -1,0 +1,97 @@
+server:
+  port: ${ORDER_SERVER_PORT:8085}
+
+spring:
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:./OrderService/.env[.properties]
+
+  application:
+    name: order-service
+
+  datasource:
+    url: ${ORDER_DB_URL}
+    username: ${ORDER_DB_USERNAME}
+    password: ${ORDER_DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+    virtual-host: ${RABBITMQ_VHOST}
+
+    listener:
+      simple:
+        retry:
+          enabled: true
+          initial-interval: 1000
+          max-attempts: 3
+          multiplier: 2.0
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL}
+    fetch-registry: true
+    register-with-eureka: true
+
+  instance:
+    prefer-ip-address: true
+
+jjwt:
+  secret: ${JWT_SECRET:quickbite-super-secret-jwt-key-must-be-at-least-256-bits-long-for-hs256-algorithm}
+  expiration: ${JWT_EXPIRATION:86400000}
+
+feign:
+  client:
+    config:
+      default:
+        connect-timeout: ${FEIGN_CONNECT_TIMEOUT}
+        read-timeout: ${FEIGN_READ_TIMEOUT}
+
+rabbitmq:
+  exchange:
+    order: ${RABBITMQ_ORDER_EXCHANGE}
+    notification: ${RABBITMQ_NOTIFICATION_EXCHANGE}
+
+  queue:
+    order-placed: ${RABBITMQ_QUEUE_ORDER_PLACED}
+    order-confirmed: ${RABBITMQ_QUEUE_ORDER_CONFIRMED}
+    order-preparing: ${RABBITMQ_QUEUE_ORDER_PREPARING}
+    order-picked-up: ${RABBITMQ_QUEUE_ORDER_PICKED_UP}
+    order-delivered: ${RABBITMQ_QUEUE_ORDER_DELIVERED}
+    order-cancelled: ${RABBITMQ_QUEUE_ORDER_CANCELLED}
+    notification: ${RABBITMQ_QUEUE_NOTIFICATION}
+
+  routing-key:
+    order-placed: ${RABBITMQ_ROUTING_KEY_ORDER_PLACED}
+    order-confirmed: ${RABBITMQ_ROUTING_KEY_ORDER_CONFIRMED}
+    order-preparing: ${RABBITMQ_ROUTING_KEY_ORDER_PREPARING}
+    order-picked-up: ${RABBITMQ_ROUTING_KEY_ORDER_PICKED_UP}
+    order-delivered: ${RABBITMQ_ROUTING_KEY_ORDER_DELIVERED}
+    order-cancelled: ${RABBITMQ_ROUTING_KEY_ORDER_CANCELLED}
+    notification: ${RABBITMQ_ROUTING_KEY_NOTIFICATION}
+
+logging:
+  level:
+    com.quickbite.order: DEBUG
+    org.springframework.amqp: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
